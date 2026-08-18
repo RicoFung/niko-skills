@@ -68,7 +68,3 @@ python .agents/skills/manage-local-skills/scripts/skills.py install --skill my-s
 - `shared/`：多个 Skill 共同维护的材料。Skill 若依赖这里的文件，应在自己的 `SKILL.md` 中写清路径解析规则；需要独立分发时，优先把依赖放回 Skill 自身目录。
 
 每个 Skill 目录至少包含一个有效的 `SKILL.md`。脚本仅发现直接子目录，不会把 `shared/` 或模板误装为 Skill。
-
-## Git 建议
-
-正常提交 `.agents/skills/manage-local-skills/`、`skills/`、`shared/` 和 `templates/`。用户全局目录中的 `.agents/skills/<name>` 是机器相关的 Junction 或符号链接，不要把链接本身提交到仓库。

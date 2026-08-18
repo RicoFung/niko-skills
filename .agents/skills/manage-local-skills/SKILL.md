@@ -1,6 +1,6 @@
 ---
 name: manage-local-skills
-description: 管理本地用户自定义 Skill，支持全局 Skill 的安装、卸载、状态检查及错误链接修复，并兼容 Windows 与 macOS。当用户要求管理本地 Skill、安装自定义 Skill、卸载 Skill、检查 Skill 链接状态或修复 Skill 链接时使用。
+description: 管理本地用户自定义的 Skills（/niko-skills/skills/*），包括：安装、卸载、状态检查及错误链接修复，并兼容 Windows 与 macOS。当用户要求管理本地 Skill、安装自定义 Skill、卸载 Skill、检查 Skill 链接状态或修复 Skill 链接时使用。
 ---
 
 # 本地用户自定义 Skills 管理
