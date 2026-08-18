@@ -1,0 +1,52 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Literal
+
+JIRA_BASE = "http://jira.moco.com"
+SKIP_VERSIONS = frozenset({"需求任务池"})
+
+TRACK_FIELDS = [
+    "Jira编号",
+    "概要",
+    "经办人",
+    "状态",
+    "版本号",
+    "类型",
+    "优先级",
+    "Jira链接",
+    "开发完成日期",
+]
+
+SyncStrategy = Literal["upsert_cleanup", "append"]
+
+
+@dataclass(frozen=True)
+class TableConfig:
+    name: str
+    jira_project: str
+    release_status: str
+    strategy: SyncStrategy
+    recent_n: int = 0  # 0 = all versions from page filter
+    enrich_dev_date: bool = True
+
+
+TABLE_CONFIGS: dict[str, TableConfig] = {
+    "JIRA-POS": TableConfig(
+        name="JIRA-POS",
+        jira_project="IPOS",
+        release_status="unreleased",
+        strategy="upsert_cleanup",
+    ),
+    "JIRA-MUSEUM": TableConfig(
+        name="JIRA-MUSEUM",
+        jira_project="MUSEUM",
+        release_status="no-filter",
+        strategy="append",
+        recent_n=2,
+    ),
+}
+
+DEFAULT_BASE_URL = (
+    "https://epofashiongroup.feishu.cn/base/VmxTbNSq0aErKEsPod3cqcmonRf"
+)

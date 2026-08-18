@@ -1,0 +1,7 @@
+# playwright-cli runtime artifacts (snapshots, console logs)
+.playwright-cli/
+scripts/.playwright-cli/
+
+# Python bytecode
+__pycache__/
+*.pyc
