@@ -42,7 +42,7 @@ niko-skills/
 
    默认目标为 `~/.agents/skills`。如需改用其他扫描目录，可传入 `--global-root`。
 
-安装后，在 Codex 中开启一个新任务即可加载新增 Skill。开发过程中直接编辑本仓库，链接目标会即时看到改动。
+安装后，在 Claude Code/Codex/Cursor/Trae 等工具中开启一个新任务即可加载新增 Skill。开发过程中直接编辑本仓库，链接目标会即时看到改动。
 
 ## 常用命令
 
