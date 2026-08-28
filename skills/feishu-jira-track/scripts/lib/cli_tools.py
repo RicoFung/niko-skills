@@ -30,6 +30,18 @@ def find_playwright_cli() -> str:
     raise SystemExit("playwright-cli not found")
 
 
+def find_playwright_argv() -> list[str]:
+    """Prefer `node playwright-cli.js` so Windows does not split URLs on `&`."""
+    nvm_root = Path.home() / "AppData" / "Roaming" / "nvm"
+    for d in sorted(nvm_root.glob("v*"), reverse=True):
+        node = d / "node.exe"
+        script = d / "node_modules" / "@playwright" / "cli" / "playwright-cli.js"
+        if node.is_file() and script.is_file():
+            return [str(node), str(script)]
+    cmd = find_playwright_cli()
+    return [cmd]
+
+
 def run_lark_json(lark: str, args: list[str], *, cwd: Path | None = None) -> dict:
     proc = subprocess.run(
         [lark, *args],

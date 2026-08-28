@@ -5,9 +5,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .cli_tools import find_lark_cli
-from .config import TABLE_CONFIGS, TableConfig
+from .config import SKIP_VERSIONS, TABLE_CONFIGS, TableConfig
 from .feishu_base import (
     append_records,
+    cleanup_missing_issues,
     cleanup_unreleased_versions,
     ensure_version_options,
     row_from_issue,
@@ -84,6 +85,8 @@ class JiraTrackSync:
 
     def _sync_table(self, cfg: TableConfig) -> SyncResult:
         print(f"=== {cfg.name} ({cfg.jira_project}) ===")
+        if cfg.source == "issues":
+            return self._sync_project_issues(cfg)
         versions = self.jira.get_version_links(cfg.jira_project, cfg.release_status)
         recent_n = self.museum_recent_n if cfg.name == "JIRA-MUSEUM" else cfg.recent_n
         if recent_n:
@@ -134,6 +137,51 @@ class JiraTrackSync:
             issues=len(rows),
             created=created,
             skipped=skipped,
+            added_version_options=added or None,
+        )
+
+    def _sync_project_issues(self, cfg: TableConfig) -> SyncResult:
+        keys = self.jira.get_project_issue_keys(cfg.jira_project)
+        if self.version_filter is not None:
+            print("Skip version filter: issue-source table syncs project issues")
+        print(f"Open issues: {keys}")
+        if not keys:
+            raise SystemExit(f"{cfg.name}: 没有可同步的 Issue")
+
+        rows: list[list] = []
+        version_names: set[str] = set()
+        for key in keys:
+            print(f"  Reading {key} ...")
+            detail = self.jira.get_issue_detail(key)
+            versions = [
+                v for v in (detail.get("versions") or []) if v and v not in SKIP_VERSIONS
+            ]
+            if not versions:
+                versions = [cfg.fallback_version]
+            for ver in versions:
+                version_names.add(ver)
+                rows.append(row_from_issue(detail, ver))
+
+        added = ensure_version_options(
+            self.lark, self.base_token, cfg.name, version_names
+        )
+        if added:
+            print(f"Added version options: {added}")
+
+        created, updated = upsert_records(self.lark, self.base_token, cfg.name, rows)
+        cleanup_deleted = 0
+        if cfg.strategy == "upsert_cleanup":
+            cleanup = cleanup_missing_issues(
+                self.lark, self.base_token, cfg.name, set(keys)
+            )
+            cleanup_deleted = cleanup.get("deleted", 0)
+        return SyncResult(
+            table=cfg.name,
+            versions=sorted(version_names),
+            issues=len(rows),
+            created=created,
+            updated=updated,
+            cleanup_deleted=cleanup_deleted,
             added_version_options=added or None,
         )
 

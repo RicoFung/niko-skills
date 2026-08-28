@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-JIRA_BASE = "http://jira.moco.com"
+JIRA_BASE = "http://jira.moco.com:8080"
 SKIP_VERSIONS = frozenset({"需求任务池"})
 
 TRACK_FIELDS = [
@@ -19,6 +19,9 @@ TRACK_FIELDS = [
 ]
 
 SyncStrategy = Literal["upsert_cleanup", "append"]
+IssueSource = Literal["release", "issues"]
+
+NO_VERSION = "无版本"
 
 
 @dataclass(frozen=True)
@@ -29,6 +32,8 @@ class TableConfig:
     strategy: SyncStrategy
     recent_n: int = 0  # 0 = all versions from page filter
     enrich_dev_date: bool = True
+    source: IssueSource = "release"
+    fallback_version: str = NO_VERSION
 
 
 TABLE_CONFIGS: dict[str, TableConfig] = {
@@ -44,6 +49,14 @@ TABLE_CONFIGS: dict[str, TableConfig] = {
         release_status="no-filter",
         strategy="append",
         recent_n=2,
+    ),
+    "JIRA-FSSC": TableConfig(
+        name="JIRA-FSSC",
+        jira_project="FSSC",
+        release_status="unreleased",
+        strategy="upsert_cleanup",
+        source="issues",
+        fallback_version=NO_VERSION,
     ),
 }
 
