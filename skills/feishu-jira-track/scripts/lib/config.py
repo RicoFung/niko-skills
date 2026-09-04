@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 JIRA_BASE = "http://jira.moco.com:8080"
-SKIP_VERSIONS = frozenset({"需求任务池"})
+SKIP_VERSIONS = frozenset({"需求任务池", "所有问题"})
 
 TRACK_FIELDS = [
     "Jira编号",
@@ -47,7 +47,7 @@ TABLE_CONFIGS: dict[str, TableConfig] = {
         name="JIRA-MUSEUM",
         jira_project="MUSEUM",
         release_status="no-filter",
-        strategy="append",
+        strategy="upsert_cleanup",
         recent_n=2,
     ),
     "JIRA-FSSC": TableConfig(

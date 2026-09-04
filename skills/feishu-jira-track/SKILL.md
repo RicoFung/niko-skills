@@ -32,7 +32,7 @@ python .cursor/skills/feishu-jira-track/scripts/preflight.py
 
 可选确认项（用户未说明时再问）：
 
-- 写入策略：**全量对齐未发布版本**（JIRA-POS 默认）还是**追加**（JIRA-MUSEUM 默认）
+- 写入策略：默认均为 **覆盖对齐**（upsert 后删除 Jira 中已不存在的记录）；仅同步指定版本时用 `--versions`
 - 仅同步其中一张表时，用 `--tables JIRA-POS` 或 `--tables JIRA-MUSEUM`
 
 ## 数据表策略
@@ -44,12 +44,12 @@ python .cursor/skills/feishu-jira-track/scripts/preflight.py
 1. Release 页使用 `status=unreleased` 筛选。
 2. **跳过**「需求任务池」等非正式版本行。
 3. 按 `Jira编号` + `版本号` upsert 写入。
-4. 同步完成后，**删除** Base 中 `版本号` 不属于当前未发布版本集合的记录。
+4. 同步完成后，**删除** Base 中 `(Jira编号, 版本号)` 不属于当前 Jira 结果集的记录。
 5. 同一 Issue 若关联多个未发布版本，仍按版本维度各写一行。
 
 ### JIRA-MUSEUM（MUSEUM 项目）
 
-默认同步**最近 N 个版本**（默认 2，跳过「需求任务池」），**追加**写入；不自动删除历史记录，除非用户明确要求全量替换。
+默认同步**最近 N 个版本**（默认 2，跳过「需求任务池」），按 `Jira编号` + `版本号` **覆盖对齐**；同步后删除不在这 N 个版本当前 Issue 集合中的记录，不保留历史。
 
 ## 依赖 skill 与工具
 
@@ -200,7 +200,7 @@ python .cursor/skills/feishu-jira-track/scripts/cleanup_temp.py
 |------|------|
 | `scripts/preflight.py` | 校验 jira-explorer skill、lark-cli、playwright-cli |
 | `scripts/parse_feishu_base_url.py` | 解析飞书 Base URL → base_token / table_id / view_id |
-| `scripts/sync_jira_track.py` | **主入口**：读取 Jira + 写入飞书 + JIRA-POS 清理；结束自动清临时文件 |
+| `scripts/sync_jira_track.py` | **主入口**：读取 Jira + 写入飞书 + 按表策略清理多余记录；结束自动清临时文件 |
 | `scripts/cleanup_jira_pos_unreleased.py` | 单独清理 JIRA-POS 中非未发布版本记录；结束自动清临时文件 |
 | `scripts/cleanup_temp.py` | 单独清理执行过程产生的临时文件 |
 

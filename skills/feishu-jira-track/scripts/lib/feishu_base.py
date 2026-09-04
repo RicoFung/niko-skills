@@ -251,6 +251,72 @@ def append_records(
     return created, skipped
 
 
+def cleanup_missing_issue_versions(
+    lark: str,
+    base_token: str,
+    table_id: str,
+    keep_pairs: set[tuple[str, str]],
+    *,
+    dry_run: bool = False,
+) -> dict:
+    """Delete Base rows whose (Jira编号, 版本号) is not in the current Jira set."""
+    fields, records = list_records(lark, base_token, table_id)
+    ji = fields.index("Jira编号")
+    vi = fields.index("版本号")
+    to_delete: list[str] = []
+    kept = 0
+    for rid, row in records:
+        pair = (row[ji] or "", _cell_version(row[vi]))
+        if pair in keep_pairs:
+            kept += 1
+        else:
+            to_delete.append(rid)
+            print(f"delete {pair[0]} version={pair[1]}")
+
+    print(f"keep={kept} delete={len(to_delete)} pairs={len(keep_pairs)}")
+    if not to_delete:
+        print("Nothing to delete.")
+        return {"kept": kept, "deleted": 0}
+
+    if dry_run:
+        print(f"[dry-run] would delete {len(to_delete)} records")
+        return {"kept": kept, "deleted": 0, "dry_run": len(to_delete)}
+
+    deleted = _delete_record_ids(lark, base_token, table_id, to_delete)
+    return {"kept": kept, "deleted": deleted}
+
+
+def _delete_record_ids(
+    lark: str, base_token: str, table_id: str, to_delete: list[str]
+) -> int:
+    deleted = 0
+    for i in range(0, len(to_delete), 50):
+        chunk = to_delete[i : i + 50]
+        body_rel = _write_json_payload({"record_id_list": chunk})
+        try:
+            run_lark_json(
+                lark,
+                [
+                    "base",
+                    "+record-delete",
+                    "--base-token",
+                    base_token,
+                    "--table-id",
+                    table_id,
+                    "--as",
+                    "user",
+                    "--json",
+                    f"@{body_rel}",
+                    "--yes",
+                ],
+            )
+        finally:
+            _unlink_payload(body_rel)
+        deleted += len(chunk)
+        print(f"deleted {len(chunk)} records")
+    return deleted
+
+
 def cleanup_unreleased_versions(
     lark: str,
     base_token: str,
@@ -283,31 +349,7 @@ def cleanup_unreleased_versions(
         print(f"[dry-run] would delete {len(to_delete)} records")
         return {"kept": kept, "deleted": 0, "dry_run": len(to_delete)}
 
-    deleted = 0
-    for i in range(0, len(to_delete), 50):
-        chunk = to_delete[i : i + 50]
-        body_rel = _write_json_payload({"record_id_list": chunk})
-        try:
-            run_lark_json(
-                lark,
-                [
-                    "base",
-                    "+record-delete",
-                    "--base-token",
-                    base_token,
-                    "--table-id",
-                    table_id,
-                    "--as",
-                    "user",
-                    "--json",
-                    f"@{body_rel}",
-                    "--yes",
-                ],
-            )
-        finally:
-            _unlink_payload(body_rel)
-        deleted += len(chunk)
-        print(f"deleted {len(chunk)} records")
+    deleted = _delete_record_ids(lark, base_token, table_id, to_delete)
     return {"kept": kept, "deleted": deleted}
 
 
@@ -340,29 +382,5 @@ def cleanup_missing_issues(
         print(f"[dry-run] would delete {len(to_delete)} records")
         return {"kept": kept, "deleted": 0, "dry_run": len(to_delete)}
 
-    deleted = 0
-    for i in range(0, len(to_delete), 50):
-        chunk = to_delete[i : i + 50]
-        body_rel = _write_json_payload({"record_id_list": chunk})
-        try:
-            run_lark_json(
-                lark,
-                [
-                    "base",
-                    "+record-delete",
-                    "--base-token",
-                    base_token,
-                    "--table-id",
-                    table_id,
-                    "--as",
-                    "user",
-                    "--json",
-                    f"@{body_rel}",
-                    "--yes",
-                ],
-            )
-        finally:
-            _unlink_payload(body_rel)
-        deleted += len(chunk)
-        print(f"deleted {len(chunk)} records")
+    deleted = _delete_record_ids(lark, base_token, table_id, to_delete)
     return {"kept": kept, "deleted": deleted}

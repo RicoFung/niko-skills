@@ -8,8 +8,8 @@ from .cli_tools import find_lark_cli
 from .config import SKIP_VERSIONS, TABLE_CONFIGS, TableConfig
 from .feishu_base import (
     append_records,
+    cleanup_missing_issue_versions,
     cleanup_missing_issues,
-    cleanup_unreleased_versions,
     ensure_version_options,
     row_from_issue,
     upsert_records,
@@ -114,8 +114,9 @@ class JiraTrackSync:
             # 指定 --versions 时只处理这些版本，不清理 Base 中其他版本记录
             cleanup_deleted = 0
             if self.version_filter is None:
-                cleanup = cleanup_unreleased_versions(
-                    self.lark, self.base_token, cfg.name, version_names
+                keep_pairs = {(row[0], row[4]) for row in rows}
+                cleanup = cleanup_missing_issue_versions(
+                    self.lark, self.base_token, cfg.name, keep_pairs
                 )
                 cleanup_deleted = cleanup.get("deleted", 0)
             else:
