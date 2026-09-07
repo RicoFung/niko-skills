@@ -27,6 +27,12 @@ python -B skills/feishu-weekly/scripts/weekly_report.py cleanup
 
 调用脚本一律加 `-B`，避免生成 `__pycache__`。不要使用会落盘的 `--json-out`；需要结构化结果时用 `--json` 打到 stdout。
 
+**Windows 编码（必须遵守）：**
+
+- 写入飞书时**禁止** Agent 直接调用 `lark-cli docs +update`，也**禁止** PowerShell 管道（`Get-Content | lark-cli --content -`）或 `@weekly_table.xml`（PowerShell 会把 `@` 当 splatting）。
+- 写入**只能**走脚本的 `write` 子命令；脚本在 Python 内以 UTF-8 bytes 调 `lark-cli`，避免中文乱码。
+- Agent 读 `--json` 结果时直接解析 Python stdout，**不要**经 PowerShell `Out-File` 落盘（易出 BOM/乱码）。
+
 ## 执行前必须对话核实（两条指令都要）
 
 收到「周报预览」或「周报编写」后，**先停下来对话核实下面两项**。在用户明确认可或改口指定之前，禁止跑 `preview`、禁止调用 `lark-cli` 拉数或写文档。
@@ -86,29 +92,24 @@ python -B skills/feishu-weekly/scripts/weekly_report.py preview --week last --mo
 
 仅当该条用户消息去掉首尾空白后完全等于 `确认` 时进入写入。`确认写入`、`好`、`可以` 等都不算，应再次请用户回复「确认」。
 
-写入步骤：
-
-1. 用上一次 `verify` 结果中的 `obj_token`、`table_id`、`xml`、`reporter.open_id`。不要重新换一篇周报，除非用户在确认前改过位置或周期。
-2. 编辑文档前必读 `lark-doc` 的 fetch / xml / update 参考。
-3. `docs +fetch --doc <obj_token> --scope range --start-block-id <table_id> --end-block-id <table_id> --detail with-ids --doc-format xml` 取完整表。
-4. 用 `user-id` 或姓名含「冯卓君」「Niko」定位「汇报人」列。
-5. **已有行**：只替换该行「本周总结」为脚本 `xml`；「汇报人」已是正确 cite 则不动，纯文本则改成 cite。其余行列原样保留后 `block_replace` 整张表。
-6. **没有行**：在 `<tbody>` 末尾追加一行：汇报人 cite、本周总结 xml、下周计划空 `<p></p>`、风险与应对空 `<p></p>`。
-7. `--content` 只用相对路径：
+1. 用与核实阶段**相同**的数据源和周期参数，直接调用脚本写入（不要手工拼 XML、不要直接调 `lark-cli`）：
 
 ```bash
-lark-cli docs +update --doc "<obj_token>" --command block_replace \
-  --block-id "<table_id>" --content @weekly_table.xml --as user
+python -B skills/feishu-weekly/scripts/weekly_report.py write --week last
 ```
 
-8. 再 fetch 目标行，确认汇报人是 `@冯卓君 Niko`、本周总结与核实稿一致。
-9. 立刻清理临时文件（含本次 XML 和 `__pycache__`）：
+`--week this`、`--start/--end`、`--base-url` 必须与对话确认结果一致。
 
-```bash
-python -B skills/feishu-weekly/scripts/weekly_report.py cleanup
-```
+2. 把脚本输出原样告知用户：写入的周报标题、URL、行操作（创建/更新）、revision、校验结果。
+3. 若脚本报错或校验失败，停止并向用户说明；**不要**改用 shell 管道或 Agent 手工写入重试。
+4. 结束。
 
-写入只改目标行的「汇报人」和「本周总结」，不改「下周计划」「风险与应对」，不改其他人的行。
+写入逻辑（由脚本完成，Agent 不要重复实现）：
+
+- 只改目标汇报人的「汇报人」cite 与「本周总结」；不改「下周计划」「风险与应对」，不改其他人的行。
+- **已有行**：只替换该行「本周总结」；汇报人 cite 已正确则不动，纯文本则改成 cite。
+- **没有行**：在 `<tbody>` 末尾追加一行：汇报人 cite、本周总结 xml、下周计划空 `<p></p>`、风险与应对空 `<p></p>`。
+- 写入后脚本会用 `--scope full` 校验中文与关键条目；`block_replace` 后 table block id 可能变化，校验不依赖旧 id。
 
 ## 数据规则
 
@@ -119,7 +120,7 @@ python -B skills/feishu-weekly/scripts/weekly_report.py cleanup
 | FSSC | 表 `JIRA-FSSC` |
 | 周报父节点 | `https://epofashiongroup.feishu.cn/wiki/ZYxfwpAuMiENODkLPhqcHHZ1nWh` |
 | 周报标题 | `{年}【{N}周】Dev周报`（排除 `XX周` 模板） |
-| 汇报人 | `@冯卓君Niko`（`<cite type="user" user-id="open_id">`） |
+| 汇报人 | `@冯卓君 Niko`（`<cite type="user" user-id="open_id" user-name="冯卓君 Niko">`） |
 
 - 同一 Base：`JIRA-POS` → `1.IPOS`，`JIRA-FSSC` → `2.FSSC`。不要用 URL 当前选中表覆盖 IPOS，不要读 `JIRA-MUSEUM`。
 - 自然周 = 周一至周日。只收录「开发完成日期」能解析出日历日且该日 ∈ 目标周的记录。空日期、解析失败、`需求任务池` 丢弃。
@@ -142,5 +143,6 @@ python -B skills/feishu-weekly/scripts/weekly_report.py cleanup
 |------|------|
 | `scripts/weekly_report.py range` | 对话核实用：只算周期日期和默认数据源，不访问飞书；结束后自动清理 |
 | `scripts/weekly_report.py preview --mode content` | 指令一：只渲染周报正文，不写入；结束后自动清理 |
-| `scripts/weekly_report.py preview --mode verify` | 指令二：正文 + 周报位置/URL + 周期，不写入；结束后自动清理 |
+| `scripts/weekly_report.py preview --mode verify` | 指令二 A：正文 + 周报位置/URL + 周期，不写入；结束后自动清理 |
+| `scripts/weekly_report.py write` | 指令二 B：写入飞书并校验中文；结束后自动清理 |
 | `scripts/weekly_report.py cleanup` | 单独清理临时文件/文件夹；Agent 手工落盘后必须再跑 |

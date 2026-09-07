@@ -37,7 +37,12 @@ DEFAULT_BASE_URL = (
 DEFAULT_WIKI_URL = "https://epofashiongroup.feishu.cn/wiki/ZYxfwpAuMiENODkLPhqcHHZ1nWh"
 DEFAULT_WIKI_NODE = "ZYxfwpAuMiENODkLPhqcHHZ1nWh"
 REPORTER_QUERY = "冯卓君"
+REPORTER_DISPLAY_NAME = "冯卓君 Niko"
 REPORTER_NAME_HINTS = ("冯卓君", "Niko")
+ROW_SUMMARY_RE = re.compile(
+    r"(<tr><td[^>]*>.*?</td>\s*)<td[^>]*>.*?</td>(\s*<td[^>]*>.*?</td>\s*<td[^>]*>.*?</td></tr>)",
+    re.S,
+)
 SKIP_VERSIONS = frozenset({"需求任务池", "所有问题"})
 RELEASED_STATUSES = frozenset({"已上线"})
 DEV_WEEK_TITLE = re.compile(r"^(\d{4})【(\d+)周】Dev周报\s*$")
@@ -592,6 +597,204 @@ def search_reporter_id(lark: str, query: str) -> str:
     return str(identities.get("openId") or "")
 
 
+def extract_table_xml(content: str) -> tuple[str, str]:
+    match = re.search(r'(<table id="([^"]+)">.*?</table>)', content, re.S)
+    if not match:
+        raise RuntimeError("文档中未找到汇报表")
+    return match.group(1), match.group(2)
+
+
+def fetch_document_table(lark: str, obj_token: str) -> dict[str, Any]:
+    payload = run_lark_json(
+        lark,
+        [
+            "docs",
+            "+fetch",
+            "--doc",
+            obj_token,
+            "--as",
+            "user",
+            "--doc-format",
+            "xml",
+            "--scope",
+            "full",
+            "--detail",
+            "with-ids",
+            "--format",
+            "json",
+        ],
+    )
+    content = payload["data"]["document"]["content"]
+    table_xml, table_id = extract_table_xml(content)
+    return {
+        "table_id": table_id,
+        "content": table_xml,
+        "revision_id": payload["data"]["document"].get("revision_id"),
+    }
+
+
+def reporter_cite_xml(open_id: str) -> str:
+    return (
+        f'<cite type="user" user-id="{open_id}" '
+        f'user-name="{REPORTER_DISPLAY_NAME}"></cite>'
+    )
+
+
+def build_reporter_row(open_id: str, summary_xml: str) -> str:
+    return (
+        "<tr>"
+        f'<td vertical-align="top"><p>{reporter_cite_xml(open_id)}</p></td>'
+        f'<td vertical-align="top">{summary_xml}</td>'
+        '<td vertical-align="top"><p></p></td>'
+        '<td vertical-align="top"><p></p></td>'
+        "</tr>"
+    )
+
+
+def normalize_reporter_cell(row: str, open_id: str) -> str:
+    if f'user-id="{open_id}"' in row:
+        return row
+    cite = reporter_cite_xml(open_id)
+    return re.sub(
+        r"(<tr><td[^>]*>)(.*?)(</td>)",
+        rf"\1<p>{cite}</p>\3",
+        row,
+        count=1,
+        flags=re.S,
+    )
+
+
+def replace_row_summary(row: str, summary_xml: str) -> str:
+    updated = ROW_SUMMARY_RE.sub(
+        rf'\1<td vertical-align="top">{summary_xml}\2',
+        row,
+        count=1,
+    )
+    if updated == row:
+        raise RuntimeError("未能替换目标行的「本周总结」")
+    return updated
+
+
+def patch_weekly_table(
+    table_xml: str,
+    *,
+    open_id: str,
+    summary_xml: str,
+    create_row: bool,
+) -> str:
+    tbody_match = re.search(r"(<tbody>)(.*?)(</tbody>)", table_xml, re.S)
+    if not tbody_match:
+        raise RuntimeError("汇报表缺少 tbody")
+    rows = re.findall(r"<tr>.*?</tr>", tbody_match.group(2), re.S)
+    if create_row:
+        rows.append(build_reporter_row(open_id, summary_xml))
+    else:
+        updated = False
+        for index, row in enumerate(rows):
+            if open_id in row or any(hint in row for hint in REPORTER_NAME_HINTS):
+                row = replace_row_summary(row, summary_xml)
+                row = normalize_reporter_cell(row, open_id)
+                rows[index] = row
+                updated = True
+                break
+        if not updated:
+            raise RuntimeError("未找到汇报人行，无法更新")
+    new_tbody = tbody_match.group(1) + "".join(rows) + tbody_match.group(3)
+    return table_xml.replace(tbody_match.group(0), new_tbody, 1)
+
+
+def write_table_block(lark: str, obj_token: str, table_id: str, table_xml: str) -> dict[str, Any]:
+    proc = subprocess.run(
+        [
+            lark,
+            "docs",
+            "+update",
+            "--doc",
+            obj_token,
+            "--command",
+            "block_replace",
+            "--block-id",
+            table_id,
+            "--content",
+            "-",
+            "--as",
+            "user",
+            "--format",
+            "json",
+        ],
+        input=table_xml.encode("utf-8"),
+        capture_output=True,
+        cwd=str(SCRIPTS_DIR),
+    )
+    stdout = _decode_proc_output(proc.stdout or b"")
+    stderr = _decode_proc_output(proc.stderr or b"")
+    raw = (stdout + "\n" + stderr).strip()
+    start = raw.find("{")
+    if start < 0 or proc.returncode != 0:
+        raise RuntimeError(
+            f"写入失败: exit={proc.returncode}; stdout={stdout[:400]!r}; stderr={stderr[:400]!r}"
+        )
+    payload, _end = json.JSONDecoder().raw_decode(raw[start:])
+    if not payload.get("ok"):
+        raise RuntimeError(f"写入失败: {payload}")
+    return payload
+
+
+def verification_markers(preview: dict[str, Any]) -> list[str]:
+    markers = ["1.IPOS"]
+    markdown = preview["markdown"]
+    if "【" in markdown:
+        markers.append("【")
+    if "等待测试" in markdown:
+        markers.append("等待测试")
+    for line in markdown.splitlines():
+        if line.startswith(("IPOS-", "FSSC-")):
+            markers.append(line.split(" (", 1)[0])
+            break
+    return markers
+
+
+def verify_written_doc(
+    lark: str,
+    obj_token: str,
+    open_id: str,
+    preview: dict[str, Any],
+) -> dict[str, Any]:
+    payload = run_lark_json(
+        lark,
+        [
+            "docs",
+            "+fetch",
+            "--doc",
+            obj_token,
+            "--scope",
+            "full",
+            "--detail",
+            "simple",
+            "--doc-format",
+            "xml",
+            "--as",
+            "user",
+            "--format",
+            "json",
+        ],
+    )
+    content = payload["data"]["document"]["content"]
+    errors: list[str] = []
+    if open_id not in content:
+        errors.append("未找到汇报人 cite")
+    for marker in verification_markers(preview):
+        if marker not in content:
+            errors.append(f"缺少预期内容：{marker}")
+    if "【" in preview["markdown"] and re.search(r"\?[A-Z]", content):
+        errors.append("疑似中文乱码")
+    return {
+        "ok": not errors,
+        "errors": errors,
+        "revision_id": payload["data"]["document"].get("revision_id"),
+    }
+
+
 def fetch_weekly_table(lark: str, obj_token: str) -> dict[str, Any]:
     payload = run_lark_json(
         lark,
@@ -717,13 +920,76 @@ def print_verify(preview: dict[str, Any]) -> None:
             print(f"周报 URL：{largest['url']}")
             print(f"文档周期：{largest.get('period') or '未解析'}")
     reporter = preview["reporter"]
-    print("汇报人：@冯卓君Niko")
+    print("汇报人：@冯卓君 Niko")
     print(f"行操作：{'更新已有行' if reporter['row_exists'] else '将创建新行'}")
     print()
     if chosen:
         print("请核实周报位置和周期。回复「确认」后写入飞书；其他回复不写入。")
     else:
         print("未匹配到可写入的周报，请先指定周报位置/周期或创建对应周报。不要回复「确认」来写入。")
+
+
+def print_write_result(result: dict[str, Any]) -> None:
+    chosen = result["target_doc"]
+    reporter = result["reporter"]
+    verify = result["verification"]
+    print(f"已写入：{chosen['title']}")
+    print(f"周报 URL：{chosen['url']}")
+    print(f"行操作：{'更新已有行' if reporter['write_action'] == 'update_row' else '创建新行'}")
+    print(f"文档 revision：{result.get('revision_id')}")
+    if verify["ok"]:
+        print("校验：通过（汇报人与本周总结中文正常）")
+    else:
+        print("校验：失败")
+        for item in verify["errors"]:
+            print(f"- {item}")
+
+
+def add_common_week_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--week", choices=("last", "this"), default="last")
+    parser.add_argument("--start", help="自定义开始日期 YYYY-MM-DD")
+    parser.add_argument("--end", help="自定义结束日期 YYYY-MM-DD")
+    parser.add_argument("--base-url", default=DEFAULT_BASE_URL)
+    parser.add_argument("--wiki-url", default=DEFAULT_WIKI_URL)
+    parser.add_argument("--assignee", default=REPORTER_QUERY)
+    parser.add_argument("--all-assignees", action="store_true")
+    parser.add_argument("--feishu", action="append", default=[], help="FEISHU 跟进事项，可重复")
+    parser.add_argument("--json", action="store_true")
+
+
+def gather_preview(lark: str, args: argparse.Namespace, *, need_wiki: bool) -> dict[str, Any]:
+    start, end = resolve_week_range(args)
+    base_token = resolve_base_token(lark, args.base_url)
+    assignee = None if args.all_assignees else (args.assignee or REPORTER_QUERY)
+    feishu_items = [item for item in (args.feishu or [])]
+    issues = collect_issues(lark, base_token, start, end, assignee)
+    sections = build_sections(issues, feishu_items)
+    wiki: dict[str, Any] = {
+        "parent_title": "",
+        "space_id": "",
+        "parent_token": "",
+        "chosen": None,
+        "largest": None,
+        "matched_count": 0,
+        "dev_report_count": 0,
+    }
+    reporter_open_id = ""
+    table_info = None
+    if need_wiki:
+        wiki = locate_weekly_doc(lark, args.wiki_url, start, end)
+        reporter_open_id = search_reporter_id(lark, REPORTER_QUERY)
+        chosen = wiki.get("chosen")
+        if chosen:
+            table_info = fetch_weekly_table(lark, chosen["obj_token"])
+    return build_preview(
+        start=start,
+        end=end,
+        issues=issues,
+        sections=sections,
+        wiki=wiki,
+        reporter_open_id=reporter_open_id,
+        table_info=table_info,
+    )
 
 
 def resolve_base_token(lark: str, base_url: str) -> str:
@@ -770,47 +1036,60 @@ def cmd_range(args: argparse.Namespace) -> int:
 
 def cmd_preview(args: argparse.Namespace) -> int:
     lark = find_lark_cli()
-    start, end = resolve_week_range(args)
-
-    base_token = resolve_base_token(lark, args.base_url)
-    assignee = None if args.all_assignees else (args.assignee or REPORTER_QUERY)
-    feishu_items = [item for item in (args.feishu or [])]
-    issues = collect_issues(lark, base_token, start, end, assignee)
-    sections = build_sections(issues, feishu_items)
-    wiki: dict[str, Any] = {
-        "parent_title": "",
-        "space_id": "",
-        "parent_token": "",
-        "chosen": None,
-        "largest": None,
-        "matched_count": 0,
-        "dev_report_count": 0,
-    }
-    reporter_open_id = ""
-    table_info = None
-    if args.mode != "content":
-        wiki = locate_weekly_doc(lark, args.wiki_url, start, end)
-        reporter_open_id = search_reporter_id(lark, REPORTER_QUERY)
-        chosen = wiki.get("chosen")
-        if chosen:
-            table_info = fetch_weekly_table(lark, chosen["obj_token"])
-    preview = build_preview(
-        start=start,
-        end=end,
-        issues=issues,
-        sections=sections,
-        wiki=wiki,
-        reporter_open_id=reporter_open_id,
-        table_info=table_info,
-    )
+    preview = gather_preview(lark, args, need_wiki=args.mode != "content")
     if args.json:
         json.dump(preview, sys.stdout, ensure_ascii=False, indent=2)
         print()
+    elif args.mode == "verify":
+        print_verify(preview)
     else:
-        if args.mode == "verify":
-            print_verify(preview)
-        else:
-            print_content(preview)
+        print_content(preview)
+    return 0
+
+
+def cmd_write(args: argparse.Namespace) -> int:
+    lark = find_lark_cli()
+    preview = gather_preview(lark, args, need_wiki=True)
+    chosen = preview.get("target_doc")
+    if not chosen:
+        raise RuntimeError("未找到周期匹配的 Dev 周报，拒绝写入")
+    if not chosen.get("period_match"):
+        raise RuntimeError("目标周报文档周期与筛选周期不一致，拒绝写入")
+
+    obj_token = chosen["obj_token"]
+    open_id = preview["reporter"]["open_id"]
+    if not open_id:
+        raise RuntimeError("未能解析汇报人 open_id")
+    summary_xml = preview["xml"]
+    create_row = preview["reporter"]["write_action"] == "create_row"
+
+    table_info = fetch_document_table(lark, obj_token)
+    table_id = table_info["table_id"]
+    new_table = patch_weekly_table(
+        table_info["content"],
+        open_id=open_id,
+        summary_xml=summary_xml,
+        create_row=create_row,
+    )
+    write_payload = write_table_block(lark, obj_token, table_id, new_table)
+    revision_id = write_payload["data"]["document"].get("revision_id")
+    verification = verify_written_doc(lark, obj_token, open_id, preview)
+    if not verification["ok"]:
+        raise RuntimeError("写入后校验失败：" + "；".join(verification["errors"]))
+
+    result = {
+        "target_doc": chosen,
+        "range": preview["range"],
+        "reporter": preview["reporter"],
+        "revision_id": revision_id,
+        "verification": verification,
+        "markdown": preview["markdown"],
+    }
+    if args.json:
+        json.dump(result, sys.stdout, ensure_ascii=False, indent=2)
+        print()
+    else:
+        print_write_result(result)
     return 0
 
 
@@ -825,16 +1104,12 @@ def build_parser() -> argparse.ArgumentParser:
         default="content",
         help="content=仅正文（周报预览）；verify=正文+位置+周期（周报编写）",
     )
-    preview.add_argument("--week", choices=("last", "this"), default="last")
-    preview.add_argument("--start", help="自定义开始日期 YYYY-MM-DD")
-    preview.add_argument("--end", help="自定义结束日期 YYYY-MM-DD")
-    preview.add_argument("--base-url", default=DEFAULT_BASE_URL)
-    preview.add_argument("--wiki-url", default=DEFAULT_WIKI_URL)
-    preview.add_argument("--assignee", default=REPORTER_QUERY)
-    preview.add_argument("--all-assignees", action="store_true")
-    preview.add_argument("--feishu", action="append", default=[], help="FEISHU 跟进事项，可重复")
-    preview.add_argument("--json", action="store_true")
+    add_common_week_args(preview)
     preview.set_defaults(func=cmd_preview)
+
+    write = sub.add_parser("write", help="写入已核实周报（仅用户回复「确认」后使用）")
+    add_common_week_args(write)
+    write.set_defaults(func=cmd_write)
 
     week_range = sub.add_parser("range", help="只计算周期与默认数据源，不访问飞书")
     week_range.add_argument("--week", choices=("last", "this"), default="last")
