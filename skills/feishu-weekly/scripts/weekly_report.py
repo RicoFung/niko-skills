@@ -54,7 +54,10 @@ DATE_RE = re.compile(r"(\d{4})[./\-](\d{1,2})[./\-](\d{1,2})")
 TABLE_MAP = {
     "IPOS": "JIRA-POS",
     "FSSC": "JIRA-FSSC",
+    "PFS": "JIRA-PFS",
 }
+TABLE_TO_SYSTEM = {table: system for system, table in TABLE_MAP.items()}
+DEFAULT_TABLES = ["JIRA-POS", "JIRA-FSSC"]
 
 
 def _unlink(path: Path) -> bool:
@@ -284,13 +287,19 @@ def collect_issues(
     start: date,
     end: date,
     assignee: str | None,
+    table_names: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     tables = list_tables(lark, base_token)
+    selected = table_names or DEFAULT_TABLES
+    missing = [name for name in selected if name not in tables]
+    if missing:
+        raise SystemExit(f"Base 中找不到数据表: {', '.join(missing)}")
     issues: list[dict[str, Any]] = []
-    for system, table_name in TABLE_MAP.items():
-        table_id = tables.get(table_name)
-        if not table_id:
-            continue
+    for table_name in selected:
+        system = TABLE_TO_SYSTEM.get(table_name)
+        if not system:
+            raise SystemExit(f"不支持的数据表: {table_name}")
+        table_id = tables[table_name]
         fields, rows = list_records(lark, base_token, table_id)
         for row in rows:
             item = row_map(fields, row)
@@ -372,9 +381,20 @@ def build_sections(
         lines.extend(format_issue_line(item) for item in items)
         sections.append(("2.FSSC", lines))
 
+    pfs = by_system.get("PFS") or []
+    if pfs:
+        items = sorted(pfs, key=lambda item: jira_sort_key(item["key"]))
+        lines = [f"【PFS】{len(items)} 条"]
+        lines.extend(format_issue_line(item) for item in items)
+        number = "3.PFS" if fssc else "2.PFS"
+        sections.append((number, lines))
+
     feishu_clean = [text.strip() for text in feishu_items if text and text.strip()]
     if feishu_clean:
-        sections.append(("3.FEISHU", feishu_clean))
+        feishu_n = 1 + sum(
+            1 for title, _ in sections if title.split(".", 1)[-1] in {"IPOS", "FSSC", "PFS"}
+        )
+        sections.append((f"{feishu_n}.FEISHU", feishu_clean))
     return sections
 
 
@@ -748,7 +768,7 @@ def verification_markers(preview: dict[str, Any]) -> list[str]:
     if "等待测试" in markdown:
         markers.append("等待测试")
     for line in markdown.splitlines():
-        if line.startswith(("IPOS-", "FSSC-")):
+        if line.startswith(("IPOS-", "FSSC-", "PFS-")):
             markers.append(line.split(" (", 1)[0])
             break
     return markers
@@ -875,6 +895,7 @@ def build_preview(
             "total": len(issues),
             "IPOS": sum(1 for item in issues if item["system"] == "IPOS"),
             "FSSC": sum(1 for item in issues if item["system"] == "FSSC"),
+            "PFS": sum(1 for item in issues if item["system"] == "PFS"),
         },
         "issues": issues,
         "markdown": render_markdown(sections),
@@ -954,6 +975,13 @@ def add_common_week_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--assignee", default=REPORTER_QUERY)
     parser.add_argument("--all-assignees", action="store_true")
     parser.add_argument("--feishu", action="append", default=[], help="FEISHU 跟进事项，可重复")
+    parser.add_argument(
+        "--tables",
+        nargs="+",
+        choices=list(TABLE_MAP.values()),
+        default=DEFAULT_TABLES,
+        help="要读取的 Base 数据表",
+    )
     parser.add_argument("--json", action="store_true")
 
 
@@ -962,7 +990,9 @@ def gather_preview(lark: str, args: argparse.Namespace, *, need_wiki: bool) -> d
     base_token = resolve_base_token(lark, args.base_url)
     assignee = None if args.all_assignees else (args.assignee or REPORTER_QUERY)
     feishu_items = [item for item in (args.feishu or [])]
-    issues = collect_issues(lark, base_token, start, end, assignee)
+    issues = collect_issues(
+        lark, base_token, start, end, assignee, getattr(args, "tables", None)
+    )
     sections = build_sections(issues, feishu_items)
     wiki: dict[str, Any] = {
         "parent_title": "",
