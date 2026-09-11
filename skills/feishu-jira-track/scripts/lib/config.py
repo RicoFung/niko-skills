@@ -58,6 +58,14 @@ TABLE_CONFIGS: dict[str, TableConfig] = {
         source="issues",
         fallback_version=NO_VERSION,
     ),
+    "JIRA-PFS": TableConfig(
+        name="JIRA-PFS",
+        jira_project="PFS",
+        release_status="unreleased",
+        strategy="upsert_cleanup",
+        source="issues",
+        fallback_version=NO_VERSION,
+    ),
 }
 
 DEFAULT_BASE_URL = (

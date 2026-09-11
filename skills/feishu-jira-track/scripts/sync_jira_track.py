@@ -30,9 +30,9 @@ def main() -> None:
     parser.add_argument(
         "--tables",
         nargs="+",
-        default=["JIRA-POS", "JIRA-MUSEUM"],
+        default=list(TABLE_CONFIGS),
         choices=list(TABLE_CONFIGS),
-        help="要同步的数据表，默认两张都同步",
+        help="要同步的数据表，默认全部跟踪表",
     )
     parser.add_argument(
         "--museum-recent-n",

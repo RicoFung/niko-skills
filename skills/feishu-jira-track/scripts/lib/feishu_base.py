@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .cli_tools import run_lark_json
 from .config import JIRA_BASE, TRACK_FIELDS
-from .paths import SCRIPTS_DIR
+from .paths import TMP_DIR
 from .temp_cleanup import ensure_tmp_dir
 
 
@@ -155,7 +155,7 @@ def row_to_fields(row: list) -> dict:
 
 
 def _write_json_payload(data: dict) -> str:
-    """Write JSON under scripts/.tmp and return path relative to SCRIPTS_DIR."""
+    """Write JSON under system temp and return an absolute path for lark-cli."""
     tmp_dir = ensure_tmp_dir()
     with tempfile.NamedTemporaryFile(
         mode="w",
@@ -166,11 +166,11 @@ def _write_json_payload(data: dict) -> str:
         prefix="payload_",
     ) as f:
         json.dump(data, f, ensure_ascii=False)
-        return str(Path(".tmp") / Path(f.name).name)
+        return str(Path(f.name))
 
 
-def _unlink_payload(rel_path: str) -> None:
-    (SCRIPTS_DIR / rel_path).unlink(missing_ok=True)
+def _unlink_payload(path: str) -> None:
+    Path(path).unlink(missing_ok=True)
 
 
 def upsert_records(
