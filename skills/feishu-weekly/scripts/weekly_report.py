@@ -152,7 +152,9 @@ def run_lark_json(lark: str, args: list[str]) -> dict[str, Any]:
             f"stdout={stdout[:400]!r}; stderr={stderr[:400]!r}"
         )
     payload, _end = json.JSONDecoder().raw_decode(raw[start:])
-    if not payload.get("ok"):
+    if payload.get("ok") is False or (
+        proc.returncode != 0 and payload.get("ok") is not True
+    ):
         raise RuntimeError(f"lark-cli 失败: {args}\n{payload}")
     return payload
 
