@@ -118,15 +118,17 @@ python -B skills/feishu-weekly/scripts/weekly_report.py write --week last
 | ISSUE Base | `https://epofashiongroup.feishu.cn/base/VmxTbNSq0aErKEsPod3cqcmonRf?table=tblqIOuVZOivHTEC&view=vewVrs31fb` |
 | IPOS | 表 `JIRA-POS` |
 | FSSC | 表 `JIRA-FSSC` |
+| PFS | 表 `JIRA-PFS` |
+| FEISHU | 表 `JIRA-FEISHU`（用户点名时才读） |
 | 周报父节点 | `https://epofashiongroup.feishu.cn/wiki/ZYxfwpAuMiENODkLPhqcHHZ1nWh` |
 | 周报标题 | `{年}【{N}周】Dev周报`（排除 `XX周` 模板） |
 | 汇报人 | `@冯卓君 Niko`（`<cite type="user" user-id="open_id" user-name="冯卓君 Niko">`） |
 
-- 同一 Base：`JIRA-POS` → `1.IPOS`，`JIRA-FSSC` → `2.FSSC`。不要用 URL 当前选中表覆盖 IPOS，不要读 `JIRA-MUSEUM`。
+- 同一 Base：`JIRA-POS` → `1.IPOS`，`JIRA-FSSC` → `2.FSSC`，`JIRA-PFS` → `2.PFS`/`3.PFS`，`JIRA-FEISHU` → 下一段 `N.FEISHU`。不要用 URL 当前选中表覆盖 IPOS，不要读 `JIRA-MUSEUM`。
 - 自然周 = 周一至周日。只收录「开发完成日期」能解析出日历日且该日 ∈ 目标周的记录。空日期、解析失败、`需求任务池` 丢弃。
 - 默认只收录经办人含「冯卓君」的 ISSUE。
-- `3.FEISHU` 不来自 Base；用户提供跟进事项才写，没有则整段不写。
-- IPOS 按版本号分组：一组内全部「已上线」视为已发布，已发布在前、未发布在后，组内版本号数字倒序，同一版本按 Jira 编号升序。FSSC 一律 `【费控】N 条`。空系统整段不写，编号仍用 `1.IPOS` / `2.FSSC` / `3.FEISHU`。
+- `N.FEISHU`：用户点名 `JIRA-FEISHU` 时从 Base 拉 ISSUE（格式同 PFS，分组标题 `【FEISHU】`）；另可用 `--feishu` 追加跟进事项。两者都没有则整段不写。
+- IPOS 按版本号分组：一组内全部「已上线」视为已发布，已发布在前、未发布在后，组内版本号数字倒序，同一版本按 Jira 编号升序。FSSC 一律 `【费控】N 条`，PFS 一律 `【PFS】N 条`。空系统整段不写，编号按实际出现的系统递增。
 - 无 ISSUE 时正文为「本周无符合条件的 ISSUE。」
 
 ## 终止条件

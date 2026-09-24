@@ -55,6 +55,7 @@ TABLE_MAP = {
     "IPOS": "JIRA-POS",
     "FSSC": "JIRA-FSSC",
     "PFS": "JIRA-PFS",
+    "FEISHU": "JIRA-FEISHU",
 }
 TABLE_TO_SYSTEM = {table: system for system, table in TABLE_MAP.items()}
 DEFAULT_TABLES = ["JIRA-POS", "JIRA-FSSC"]
@@ -391,12 +392,17 @@ def build_sections(
         number = "3.PFS" if fssc else "2.PFS"
         sections.append((number, lines))
 
+    feishu_issues = by_system.get("FEISHU") or []
     feishu_clean = [text.strip() for text in feishu_items if text and text.strip()]
-    if feishu_clean:
-        feishu_n = 1 + sum(
-            1 for title, _ in sections if title.split(".", 1)[-1] in {"IPOS", "FSSC", "PFS"}
-        )
-        sections.append((f"{feishu_n}.FEISHU", feishu_clean))
+    if feishu_issues or feishu_clean:
+        items = sorted(feishu_issues, key=lambda item: jira_sort_key(item["key"]))
+        lines: list[str] = []
+        if items:
+            lines.append(f"【FEISHU】{len(items)} 条")
+            lines.extend(format_issue_line(item) for item in items)
+        lines.extend(feishu_clean)
+        feishu_n = 1 + len(sections)
+        sections.append((f"{feishu_n}.FEISHU", lines))
     return sections
 
 

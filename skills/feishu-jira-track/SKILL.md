@@ -1,6 +1,6 @@
 ---
 name: feishu-jira-track
-description: 将 Jira Release 页最近版本的 Issue 同步到飞书多维表格（Base）。执行前必须通过对话确认 Jira 链接、飞书 Base 链接和目标数据表名称。必须使用 jira-explorer skill 访问 Jira、必须使用 lark-cli 访问飞书。当用户要求把 Jira 版本/Issue 跟踪同步到飞书表格、更新 JIRA-MUSEUM/JIRA-POS/JIRA-FSSC/JIRA-PFS 等跟踪表时使用。
+description: 将 Jira Release 页最近版本的 Issue 同步到飞书多维表格（Base）。执行前必须通过对话确认 Jira 链接、飞书 Base 链接和目标数据表名称。必须使用 jira-explorer skill 访问 Jira、必须使用 lark-cli 访问飞书。当用户要求把 Jira 版本/Issue 跟踪同步到飞书表格、更新 JIRA-MUSEUM/JIRA-POS/JIRA-FSSC/JIRA-PFS/JIRA-FEISHU 等跟踪表时使用。
 ---
 
 # Jira 版本跟踪同步到飞书 Base
@@ -28,12 +28,12 @@ python .cursor/skills/feishu-jira-track/scripts/preflight.py
 |------|--------|------|
 | 1 | **Jira 链接/地址** | `http://jira.moco.com/projects/IPOS?selectedItem=...release-page&status=unreleased` |
 | 2 | **飞书云文档（Base）链接/地址** | `https://epofashiongroup.feishu.cn/base/VmxTbNSq0aErKEsPod3cqcmonRf?...` |
-| 3 | **飞书 Base 内数据表名称** | `JIRA-POS` / `JIRA-MUSEUM` / `JIRA-FSSC` / `JIRA-PFS` |
+| 3 | **飞书 Base 内数据表名称** | `JIRA-POS` / `JIRA-MUSEUM` / `JIRA-FSSC` / `JIRA-PFS` / `JIRA-FEISHU` |
 
 可选确认项（用户未说明时再问）：
 
 - 写入策略：默认均为 **覆盖对齐**（upsert 后删除 Jira 中已不存在的记录）；仅同步指定版本时用 `--versions`
-- 仅同步其中一张表时，用 `--tables JIRA-POS` / `JIRA-MUSEUM` / `JIRA-FSSC` / `JIRA-PFS`
+- 仅同步其中一张表时，用 `--tables JIRA-POS` / `JIRA-MUSEUM` / `JIRA-FSSC` / `JIRA-PFS` / `JIRA-FEISHU`
 
 ## 数据表策略
 
@@ -51,7 +51,7 @@ python .cursor/skills/feishu-jira-track/scripts/preflight.py
 
 默认同步**最近 N 个版本**（默认 2，跳过「需求任务池」），按 `Jira编号` + `版本号` **覆盖对齐**；同步后删除不在这 N 个版本当前 Issue 集合中的记录，不保留历史。
 
-### JIRA-FSSC（FSSC 项目） / JIRA-PFS（PFS 项目）
+### JIRA-FSSC（FSSC 项目） / JIRA-PFS（PFS 项目） / JIRA-FEISHU（FEISHU 项目）
 
 从项目 Issues 列表（`allopenissues`）同步，不依赖 Release 页。无 Fix Version 时版本号写「无版本」。按 `Jira编号` + `版本号` **覆盖对齐**；同步后删除 Jira 中已不存在的 Issue。
 
@@ -83,7 +83,7 @@ python .cursor/skills/feishu-jira-track/scripts/parse_feishu_base_url.py \
 
 ### 3. 一键同步（常用）
 
-同步全部跟踪表（默认 `JIRA-POS` / `JIRA-MUSEUM` / `JIRA-FSSC` / `JIRA-PFS`）：
+同步全部跟踪表（默认 `JIRA-POS` / `JIRA-MUSEUM` / `JIRA-FSSC` / `JIRA-PFS` / `JIRA-FEISHU`）：
 
 ```bash
 python .cursor/skills/feishu-jira-track/scripts/sync_jira_track.py \
@@ -113,7 +113,7 @@ python .cursor/skills/feishu-jira-track/scripts/sync_jira_track.py \
 |------|------|
 | `--base-url` | 飞书 Base 链接（默认已知跟踪 Base） |
 | `--base-token` | 直接指定 token（优先于 URL） |
-| `--tables` | `JIRA-POS` / `JIRA-MUSEUM` / `JIRA-FSSC` / `JIRA-PFS`，默认全部 |
+| `--tables` | `JIRA-POS` / `JIRA-MUSEUM` / `JIRA-FSSC` / `JIRA-PFS` / `JIRA-FEISHU`，默认全部 |
 | `--versions` | 可选；仅同步指定版本名。未传时仍按表策略全量同步；传入时 JIRA-POS 跳过 cleanup |
 | `--museum-recent-n` | MUSEUM 最近版本数，默认 2 |
 | `--jira-auth` | Playwright 登录态 JSON，默认 `chok2-project/jira-auth.json` |

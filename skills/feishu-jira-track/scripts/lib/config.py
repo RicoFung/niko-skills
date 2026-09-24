@@ -66,6 +66,14 @@ TABLE_CONFIGS: dict[str, TableConfig] = {
         source="issues",
         fallback_version=NO_VERSION,
     ),
+    "JIRA-FEISHU": TableConfig(
+        name="JIRA-FEISHU",
+        jira_project="FEISHU",
+        release_status="unreleased",
+        strategy="upsert_cleanup",
+        source="issues",
+        fallback_version=NO_VERSION,
+    ),
 }
 
 DEFAULT_BASE_URL = (
