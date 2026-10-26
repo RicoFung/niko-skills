@@ -14,6 +14,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import escape as xml_escape
+from html import unescape
 
 sys.dont_write_bytecode = True
 
@@ -595,6 +596,37 @@ def locate_reporter_row(table_xml: str, reporter_open_id: str) -> bool:
     return any(hint in table_xml for hint in REPORTER_NAME_HINTS)
 
 
+def is_blank_report_row(row: str) -> bool:
+    """Only reuse four empty text cells; preserve rows with resources or content."""
+    cells = re.findall(r"<td\b[^>]*>(.*?)</td>", row, re.S)
+    if len(cells) != 4 or re.search(r"\b(?:rowspan|colspan)=", row):
+        return False
+    for cell in cells:
+        tags = re.findall(r"</?([\w-]+)\b", cell)
+        if any(tag not in {"p", "br", "span", "b", "em", "u", "del"} for tag in tags):
+            return False
+        if unescape(re.sub(r"<[^>]+>", "", cell)).replace("\u200b", "").strip():
+            return False
+    return True
+
+
+def report_row_action(table_xml: str, open_id: str) -> str:
+    tbody = re.search(r"<tbody>(.*?)</tbody>", table_xml, re.S)
+    rows = re.findall(r"<tr>.*?</tr>", tbody.group(1), re.S) if tbody else []
+    if any(locate_reporter_row(row.split("</td>", 1)[0], open_id) for row in rows):
+        return "update_row"
+    if any(is_blank_report_row(row) for row in rows):
+        return "fill_blank_row"
+    return "create_row"
+
+
+ROW_ACTION_LABELS = {
+    "update_row": "更新已有行",
+    "fill_blank_row": "填入空白行",
+    "create_row": "创建新行",
+}
+
+
 def search_reporter_id(lark: str, query: str) -> str:
     payload = run_lark_json(
         lark,
@@ -714,12 +746,17 @@ def patch_weekly_table(
     if not tbody_match:
         raise RuntimeError("汇报表缺少 tbody")
     rows = re.findall(r"<tr>.*?</tr>", tbody_match.group(2), re.S)
-    if create_row:
+    action = report_row_action(table_xml, open_id)
+    if action == "create_row":
         rows.append(build_reporter_row(open_id, summary_xml))
+    elif action == "fill_blank_row":
+        index = next(i for i, row in enumerate(rows) if is_blank_report_row(row))
+        row = replace_row_summary(rows[index], summary_xml)
+        rows[index] = normalize_reporter_cell(row, open_id)
     else:
         updated = False
         for index, row in enumerate(rows):
-            if open_id in row or any(hint in row for hint in REPORTER_NAME_HINTS):
+            if locate_reporter_row(row.split("</td>", 1)[0], open_id):
                 row = replace_row_summary(row, summary_xml)
                 row = normalize_reporter_cell(row, open_id)
                 rows[index] = row
@@ -889,8 +926,10 @@ def build_preview(
     year, week = iso_week_of(start)
     chosen = wiki.get("chosen")
     has_row = False
+    action = "create_row"
     if table_info and table_info.get("content"):
-        has_row = locate_reporter_row(table_info["content"], reporter_open_id)
+        action = report_row_action(table_info["content"], reporter_open_id)
+        has_row = action == "update_row"
     return {
         "range": {
             "start": start.isoformat(),
@@ -914,7 +953,7 @@ def build_preview(
             "query": REPORTER_QUERY,
             "open_id": reporter_open_id,
             "row_exists": has_row,
-            "write_action": "update_row" if has_row else "create_row",
+            "write_action": action,
         },
         "table": {
             "table_id": (table_info or {}).get("table_id"),
@@ -950,7 +989,7 @@ def print_verify(preview: dict[str, Any]) -> None:
             print(f"文档周期：{largest.get('period') or '未解析'}")
     reporter = preview["reporter"]
     print("汇报人：@冯卓君 Niko")
-    print(f"行操作：{'更新已有行' if reporter['row_exists'] else '将创建新行'}")
+    print(f"行操作：{ROW_ACTION_LABELS[reporter['write_action']]}")
     print()
     if chosen:
         print("请核实周报位置和周期。回复「确认」后写入飞书；其他回复不写入。")
@@ -964,7 +1003,7 @@ def print_write_result(result: dict[str, Any]) -> None:
     verify = result["verification"]
     print(f"已写入：{chosen['title']}")
     print(f"周报 URL：{chosen['url']}")
-    print(f"行操作：{'更新已有行' if reporter['write_action'] == 'update_row' else '创建新行'}")
+    print(f"行操作：{ROW_ACTION_LABELS[reporter['write_action']]}")
     print(f"文档 revision：{result.get('revision_id')}")
     if verify["ok"]:
         print("校验：通过（汇报人与本周总结中文正常）")
@@ -1103,6 +1142,7 @@ def cmd_write(args: argparse.Namespace) -> int:
 
     table_info = fetch_document_table(lark, obj_token)
     table_id = table_info["table_id"]
+    preview["reporter"]["write_action"] = report_row_action(table_info["content"], open_id)
     new_table = patch_weekly_table(
         table_info["content"],
         open_id=open_id,
